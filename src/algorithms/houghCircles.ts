@@ -10,7 +10,7 @@ class HoughCirclesRenderer implements Renderer<Circle[]> {
     for (const c of circles) {
       const p = map.toScreen(c.x, c.y);
       const r = c.r * map.scale;
-      const hue = 120 * c.score; // rouge → vert selon le score
+      const hue = 120 * c.score; // red → green by score
       ctx.strokeStyle = `hsl(${hue} 100% 55%)`;
       ctx.fillStyle = ctx.strokeStyle;
       ctx.beginPath();

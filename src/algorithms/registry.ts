@@ -6,6 +6,7 @@ import { houghCirclesOpencv } from './houghCirclesOpencv';
 import { passthrough } from './passthrough';
 import { sobel } from './sobel';
 import type { AlgorithmEntry } from './types';
+import { yoloFace } from './yoloFace';
 
 /**
  * Algorithms offered in the UI, in display order.
@@ -19,4 +20,5 @@ export const algorithms: readonly AlgorithmEntry[] = [
   houghCirclesOpencv,
   ellipseFit,
   colorSegmentation,
+  yoloFace,
 ];

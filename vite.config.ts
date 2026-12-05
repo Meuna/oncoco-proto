@@ -4,8 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 // GitHub Pages serves the site under /<REPO_NAME>/: update this if the repo is renamed.
 const REPO_BASE = '/oncoco-proto/';
 
-export default defineConfig(({ command }) => ({
-  base: command === 'build' ? REPO_BASE : '/',
+export default defineConfig(({ command, isPreview }) => ({
+  // `vite preview` serves the build, so it needs the same base (its command is 'serve').
+  base: command === 'build' || isPreview ? REPO_BASE : '/',
   // Module worker: required for the processors' dynamic import().
   worker: { format: 'es' },
   plugins: [
