@@ -7,6 +7,7 @@ import { passthrough } from './passthrough';
 import { sobel } from './sobel';
 import type { AlgorithmEntry } from './types';
 import { yoloFace } from './yoloFace';
+import { yoloFaceWebgpu } from './yoloFaceWebgpu';
 
 /**
  * Algorithms offered in the UI, in display order.
@@ -21,4 +22,5 @@ export const algorithms: readonly AlgorithmEntry[] = [
   ellipseFit,
   colorSegmentation,
   yoloFace,
+  yoloFaceWebgpu,
 ];

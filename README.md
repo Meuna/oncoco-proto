@@ -28,9 +28,14 @@ It is not precached by the service worker. A recipe for a much smaller custom bu
 *Visages (YOLO11n)* runs a YOLO11n face detector ([akanametov/yolo-face](https://github.com/akanametov/yolo-face),
 ONNX export from [deepghs/yolo-face](https://huggingface.co/deepghs/yolo-face)) with
 [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) in the worker (wasm backend, single thread).
+*Visages (YOLO11n, WebGPU)* runs the same model, input size and parameters on ORT's WebGPU execution
+provider, so the two can be compared in the perf overlay.
 
-- The ORT wasm binary (~15 MB, ~4 MB gzipped) is a hashed build asset; the model (~10 MB) is fetched
-  from Hugging Face at a pinned commit. Neither is precached: the algorithm needs the network.
+- The ORT wasm binary (~15 MB, ~4 MB gzipped; ~29 MB, ~7 MB gzipped, for the WebGPU variant's asyncify
+  build) is a hashed build asset; the model (~10 MB) is fetched from Hugging Face at a pinned commit.
+  None is precached: the algorithm needs the network.
+- The WebGPU variant has no CPU fallback: without `navigator.gpu` or a GPU adapter it fails to load with
+  an error. The first frames are slow (shader compilation), as is the first frame after a rotation.
 - Frames are downscaled to 320 px wide and padded to a multiple of 32 (the model takes any size).
   Pre/post-processing (padding, box decoding, NMS) lives in `src/algorithms/lib/yolo.ts`, generic over
   the class count, so another Ultralytics YOLO detection export (`[1, 4 + classes, n]` output) can reuse it.

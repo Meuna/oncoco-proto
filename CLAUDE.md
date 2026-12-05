@@ -55,6 +55,7 @@
   - OpenCV.js: `src/algorithms/houghCirclesOpencv.ts` + `houghCirclesOpencv.processor.ts` (480 px, `cv.HoughCircles`, 6 sliders, `backend: 'wasm'`).
   - OpenCV.js contours: `src/algorithms/ellipseFit.ts` + `ellipseFit.processor.ts` (Canny → `findContours` → `fitEllipse`, `MatVector`, per-contour `get(i)` deleted in `finally`).
   - ONNX model: `src/algorithms/yoloFace.ts` + `yoloFace.processor.ts` (YOLO11n-face, 320 px, ONNX Runtime Web wasm, model fetched from Hugging Face at a pinned commit, `lib/yolo.ts` for padding/decoding/NMS).
+  - ONNX on WebGPU: `src/algorithms/yoloFaceWebgpu.ts` spreads the `yoloFace` entry and overrides `id`/`label`/`backend`/`createProcessor`; the same `YoloFaceProcessor` takes the backend as a constructor argument (`'wasm'` default, `'webgpu'`).
 
 ## 5. Adding a new algorithm: checklist
 1. `src/algorithms/<camelName>.processor.ts`: export `class <Pascal>Processor implements Processor<R>`, and export the result type (`R`) from this file.
@@ -72,7 +73,7 @@
    - Put new generic ops here.
 5. Don't touch the DOM at module top level in entry files: `registry.ts` is imported by the worker too. Create DOM objects only inside the renderer.
 6. Heavy assets (models/WASM): load them in `init` with `fetchBytes(url, what, ctx)` from `src/algorithms/lib/fetchBytes.ts` (honors `signal`, reports through `onProgress`). For files in `public/`, build the URL from `import.meta.env.BASE_URL`.
-   - ONNX models: `await loadOrt(ctx)` from `src/algorithms/lib/onnx.ts` (worker-only, memoized like OpenCV; `onnxruntime-web/wasm` bundle, binary passed as `wasmBinary`, `numThreads = 1`), then `ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] })`; `release()` the session in `dispose`. In entry files, only `import type` from `onnxruntime-web`.
+   - ONNX models: `await loadOrt(ctx, backend)` from `src/algorithms/lib/onnx.ts` (worker-only, memoized per backend like OpenCV, never unloaded). `'wasm'` (default) dynamically imports the `onnxruntime-web/wasm` bundle with `ort-wasm-simd-threaded.wasm` (~15 MB); `'webgpu'` checks `navigator.gpu` and `requestAdapter()` (French error otherwise), then imports `onnxruntime-web/webgpu` with `ort-wasm-simd-threaded.asyncify.wasm` (~29 MB). Each bundle has its own `env`; the binary is passed as `wasmBinary`, `numThreads = 1`. Then `ort.InferenceSession.create(bytes, { executionProviders: [backend] })`, a single provider so a WebGPU failure doesn't silently run on the CPU; `release()` the session in `dispose`. In entry files, only `import type` from `onnxruntime-web`.
    - Ultralytics-style YOLO detectors: reuse `yoloInputSize`/`yoloPreprocess`/`decodeYolo` from `src/algorithms/lib/yolo.ts`.
 7. OpenCV-based processors: `await loadOpenCV(ctx)` from `src/algorithms/lib/opencv.ts` in `init` (worker-only; memoized, so the ~10 MB runtime downloads once per worker and is never unloaded). Use `import type { Mat } from '@techstark/opencv-js'`, never a value import (it would bundle the whole library).
    - No leaks: keep every `cv.Mat` in a field, created once and reused as an output (OpenCV reallocates in place). Reallocate input Mats only on size change, deleting the old one. `delete()` them all in `dispose`. Wrap any per-frame temporary in `try/finally { m.delete() }`.
@@ -84,11 +85,11 @@
 - Language: code comments in english; fix french comments into english when encountering. UI strings and `index.html` `lang` stay French.
 - Resolution:
   - Camera requests ideal width 1280.
-  - Processing width is set per algorithm (`sobel` 320, `canny` 640, `houghCircles` 240, `houghCirclesOpencv` 480, `ellipseFit` 480, `yoloFace` 320).
+  - Processing width is set per algorithm (`sobel` 320, `canny` 640, `houghCircles` 240, `houghCirclesOpencv` 480, `ellipseFit` 480, `yoloFace` and `yoloFaceWebgpu` 320).
   - The core sets **no global cap**, and `videoFrame` input is never downscaled.
   - Overlay DPR is capped at 2.
 - **No target FPS is defined.** The loop runs at camera rate (rVFC) or display rate (rAF) and skips frames while busy.
-- Targets: iOS Safari 26+ and Android Chrome. **No WebGPU or `navigator.gpu` code exists yet**; the only WASM runtimes are OpenCV.js (single-threaded, wasm embedded in the script) and ONNX Runtime Web (CPU `wasm` execution provider, single thread, `ort-wasm-simd-threaded.wasm` ~15 MB as a hashed asset). The planned policy is WebGPU first with a WASM fallback, chosen by feature-detecting `navigator.gpu`, with the chosen value reported in `backend`. WebNN is not a target.
+- Targets: iOS Safari 26+ and Android Chrome. The runtimes are OpenCV.js (single-threaded wasm, embedded in the script) and ONNX Runtime Web, either the CPU `wasm` execution provider (`ort-wasm-simd-threaded.wasm` ~15 MB) or the `webgpu` one (`ort-wasm-simd-threaded.asyncify.wasm` ~29 MB), both single-threaded and served as hashed assets. The only WebGPU code is `yoloFaceWebgpu`, a separate entry with no CPU fallback. The planned policy is WebGPU first with a WASM fallback, chosen by feature-detecting `navigator.gpu`, with the chosen value reported in `backend`; it isn't implemented. WebNN is not a target.
 - GitHub Pages cannot set COOP/COEP, and **no cross-origin-isolation service-worker workaround exists**. `SharedArrayBuffer` is therefore unavailable, so use single-threaded WASM builds.
 - The service worker is generated by `vite-plugin-pwa` with `autoUpdate` and precaches only `**/*.{js,css,html,svg,png,webmanifest}`, with `globIgnores: ['**/opencv-*.js']`. Model, `.wasm` (including ORT's) and OpenCV.js files are *not* precached.
 - Memory (iOS): prefer small quantized models. Never commit weights over 100 MB; host them outside the repo. There is no `public/models/` directory yet: the YOLO face model is fetched from Hugging Face (pinned commit, CORS `*`).
@@ -107,7 +108,7 @@
 - `maxInputWidth` is ignored for `videoFrame` input, so the full camera resolution goes to the worker.
 - Workbox `globPatterns` excludes `.wasm`/`.onnx` and has no runtime caching, so model assets won't work offline. Is that intended?
 - Model hosting location for weights over 100 MB (Release assets, CDN, HF Hub?) is undecided, as is offline caching. `yoloFace` currently depends on the Hugging Face CDN at runtime.
-- WebGPU for ONNX models: `onnxruntime-web/webgpu` would add the `webgpu` EP but loads a ~29 MB asyncify wasm instead of ~15 MB, and `backend` is a static entry string, so reporting a runtime-chosen EP needs a protocol change (e.g. `ready` carrying it).
+- WebGPU for ONNX models: implemented as a separate entry (`yoloFaceWebgpu`) rather than as a runtime choice, because `backend` is a static entry string: reporting a runtime-chosen EP needs a protocol change (e.g. `ready` carrying it). Switching between the wasm and WebGPU variants keeps both ORT runtimes (~15 MB + ~29 MB binaries plus heaps) resident in the worker, which matters for iOS memory. WebGPU in a worker on iOS Safari 26 isn't confirmed on a device yet. The first `run`, and the first after an input shape change (rotation), compiles shaders, so early `proc` values spike.
 - YOLO face weights derive from Ultralytics (AGPL-3.0), redistributed by deepghs under a custom license: check before any non-prototype use.
 - OpenCV.js isn't precached and has no runtime caching either, so OpenCV algorithms don't work offline. It's delivered as a Vite `?url` asset from `node_modules` (`assets/opencv-<hash>.js`).
 - `HoughCirclesProcessor.dispose()` doesn't reset `edges`, `magHist` or `sectors` (minor, harmless).
